@@ -10,12 +10,13 @@ mkdir -p "$OUT" debug
 
 adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 2; done
-sleep 30   # a cold-booted emulator is slow for the first minute
+sleep 60   # a cold-booted emulator is slow for the first minute
 
 adb install -r "$APK"
 adb shell pm grant "$APP_ID" android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant "$APP_ID" android.permission.ACCESS_COARSE_LOCATION
 adb shell settings put secure location_mode 3
+adb shell settings put global hide_error_dialogs 1   # a slow launcher must not cover the app
 adb shell settings put global sysui_demo_allowed 1
 adb shell am broadcast -a com.android.systemui.demo -e command enter >/dev/null
 adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0930 >/dev/null
@@ -31,15 +32,19 @@ expected() {
 }
 
 for scene in $(cat .github/scripts/scenes.txt); do
-  adb shell am force-stop "$APP_ID"
   case "$scene" in *offline*) adb shell svc wifi disable; adb shell svc data disable; sleep 5 ;; esac
-  adb shell am start -W -n "$APP_ID/.MainActivity" --es scene "$scene" >/dev/null
   found=""
-  for _ in $(seq 1 25); do
-    adb emu geo fix -122.4194 37.7749 >/tmp/geo.txt 2>&1 || cat /tmp/geo.txt
-    sleep 2
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
-    if adb shell cat /sdcard/ui.xml | grep -qE "$(expected "$scene")"; then found=1; break; fi
+  # Up to 3 launches: the first location fix on a fresh emulator can take longer than the app is willing to wait.
+  for _ in 1 2 3; do
+    adb shell am force-stop "$APP_ID"
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+    adb shell am start -W -n "$APP_ID/.MainActivity" --es scene "$scene" >/dev/null
+    for _ in $(seq 1 15); do
+      adb emu geo fix -122.4194 37.7749 >/dev/null 2>&1 || true
+      sleep 2
+      adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
+      if adb shell cat /sdcard/ui.xml | grep -qE "$(expected "$scene")"; then found=1; break 2; fi
+    done
   done
   if [ -z "$found" ]; then
     echo "::error::$scene never showed: $(expected "$scene")"

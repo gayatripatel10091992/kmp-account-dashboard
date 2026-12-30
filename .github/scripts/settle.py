@@ -30,7 +30,7 @@ for _ in range(30):
         current = grab()
     except subprocess.CalledProcessError:
         continue
-    drawn = ImageStat.Stat(current).stddev[0] > 12          # a blank frame is one flat colour
+    drawn = ImageStat.Stat(current).stddev[0] > 16          # rejects a blank frame and a lone loading spinner
     if previous is not None and drawn:
         changed = ImageStat.Stat(ImageChops.difference(current, previous)).mean[0]
         if changed < 1.5:                                    # launch zoom moves everything; a timer barely registers

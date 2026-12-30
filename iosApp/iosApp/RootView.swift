@@ -63,7 +63,7 @@ private struct StaleBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.vertical, 12)
-            .background(Color.yellow.opacity(0.25))
+            .background(Color.yellow.opacity(0.25), ignoresSafeAreaEdges: [])
         }
         .foregroundColor(.primary)
     }
