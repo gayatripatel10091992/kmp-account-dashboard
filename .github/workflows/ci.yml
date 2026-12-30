@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Shared tests (JVM) and Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      # Q24. The commonTest suite on the JVM. The ios job runs the SAME tests on the iOS simulator.
+      - name: Shared tests
+        run: ./gradlew :shared:testDebugUnitTest --stacktrace
+      # Q25. Both networking clients must keep compiling during the migration.
+      - name: Build the app with Ktor, and check the legacy Retrofit switch
+        run: |
+          ./gradlew :androidApp:compileDebugKotlin -PlegacyNetwork=true --stacktrace
+          ./gradlew :androidApp:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: androidApp/build/outputs/apk/debug/*.apk
+
+  android:
+    name: Android emulator screenshots
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on the emulator and capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis # Fused Location (Q14) needs Google Play services
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/scripts/capture-android.sh "$(ls apk/*.apk | head -n 1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: |
+            docs/screenshots/android/*.png
+            debug/*.png
+      - name: Commit updated screenshots
+        if: github.event_name != 'pull_request'
+        run: bash .github/scripts/commit-screenshots.sh docs/screenshots/android "Android"
+
+  ios:
+    name: Shared tests (iOS), SwiftUI build, simulator screenshots
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Select Xcode 16 (the newest Kotlin 2.1 supports)
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - name: Shared tests on the iOS simulator
+        run: ./gradlew :shared:iosX64Test --stacktrace
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd iosApp && xcodegen generate
+      - name: Build the SwiftUI app for the simulator
+        run: >
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug
+          -sdk iphonesimulator -destination "generic/platform=iOS Simulator" ARCHS=x86_64
+          -derivedDataPath iosApp/build CODE_SIGNING_ALLOWED=NO build
+      - name: Run on the simulator and capture screenshots
+        run: bash .github/scripts/capture-ios.sh iosApp/build/Build/Products/Debug-iphonesimulator/iosApp.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: |
+            docs/screenshots/ios/*.png
+            debug/*.png
+      - name: Commit updated screenshots
+        if: github.event_name != 'pull_request'
+        run: bash .github/scripts/commit-screenshots.sh docs/screenshots/ios "iOS"
