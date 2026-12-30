@@ -36,13 +36,17 @@ for scene in $(cat .github/scripts/scenes.txt); do
   adb shell am start -W -n "$APP_ID/.MainActivity" --es scene "$scene" >/dev/null
   found=""
   for _ in $(seq 1 25); do
-    adb emu geo fix -122.4194 37.7749 >/dev/null || true
+    adb emu geo fix -122.4194 37.7749 >/tmp/geo.txt 2>&1 || cat /tmp/geo.txt
     sleep 2
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || continue
     if adb shell cat /sdcard/ui.xml | grep -qE "$(expected "$scene")"; then found=1; break; fi
   done
   if [ -z "$found" ]; then
     echo "::error::$scene never showed: $(expected "$scene")"
+    echo "--- text on screen"
+    adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' || true
+    echo "--- location providers"
+    adb shell dumpsys location | grep -iE "last location|gps provider|fused provider|enabled" | head -20 || true
     adb exec-out screencap -p > "debug/android-$scene.png"
     adb logcat -d -s AccountDashboard:D AndroidRuntime:E | tail -60 || true
     exit 1
