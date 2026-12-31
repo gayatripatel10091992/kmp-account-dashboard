@@ -23,9 +23,10 @@ import kotlin.test.assertTrue
 class DashboardStoreTest {
     private val api = FakeApi()
     private val location = FakeLocation()
+    private val storage = FakeStore()
 
     private fun TestScope.store(scope: CoroutineScope = this) =
-        DashboardStore(DefaultDashboardRepository(api, FakeStore()), location, scope)
+        DashboardStore(DefaultDashboardRepository(api, storage), location, scope)
 
     @Test
     fun loadGoesFromLoadingToData() = runTest {
@@ -92,6 +93,27 @@ class DashboardStoreTest {
         advanceUntilIdle()
         assertTrue(store.state.value.profileSaved)
         assertEquals("right@example.com", store.state.value.dashboard?.profile?.email)
+    }
+
+    @Test
+    fun failedProfileSaveIsShownAndRetryRecovers() = runTest {
+        val store = store()
+        store.load()
+        advanceUntilIdle()
+
+        storage.failWrites = true
+        store.saveProfile("Maya", "new@example.com")
+        advanceUntilIdle()
+        assertEquals(AppError.Unknown, store.state.value.profileSaveError)
+        assertFalse(store.state.value.profileSaved)
+        assertNull(store.state.value.error) // the offline banner stays hidden
+        assertEquals("maya@example.com", store.state.value.dashboard?.profile?.email)
+
+        storage.failWrites = false
+        store.saveProfile("Maya", "new@example.com")
+        advanceUntilIdle()
+        assertNull(store.state.value.profileSaveError)
+        assertTrue(store.state.value.profileSaved)
     }
 
     @Test
