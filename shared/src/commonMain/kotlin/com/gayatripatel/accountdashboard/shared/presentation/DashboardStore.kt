@@ -32,6 +32,8 @@ data class DashboardUiState(
     val error: AppError? = null,
     val profileErrors: ProfileErrors = ProfileErrors(),
     val profileSaved: Boolean = false,
+    /** Separate from [error], whose banner means "showing saved data" and whose retry reloads the dashboard. */
+    val profileSaveError: AppError? = null,
     val locationText: String = "Not shared yet",
     val isLocating: Boolean = false,
 )
@@ -76,12 +78,18 @@ class DashboardStore(
 
     fun saveProfile(name: String, email: String) {
         val errors = validateProfile(name, email)
-        _state.update { it.copy(profileErrors = errors, profileSaved = false) }
+        _state.update { it.copy(profileErrors = errors, profileSaved = false, profileSaveError = null) }
         if (!errors.isValid) return
         scope.launch {
             val profile = Profile(name.trim(), email.trim())
-            repository.saveProfile(profile)
-            _state.update { it.copy(dashboard = it.dashboard?.copy(profile = profile), profileSaved = true) }
+            try {
+                repository.saveProfile(profile)
+                _state.update { it.copy(dashboard = it.dashboard?.copy(profile = profile), profileSaved = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(profileSaveError = e.toAppError()) }
+            }
         }
     }
 

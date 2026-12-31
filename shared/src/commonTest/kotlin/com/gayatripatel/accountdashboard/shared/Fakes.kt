@@ -22,8 +22,12 @@ class FakeApi(var answer: suspend () -> DashboardDto = { sample }) : DashboardAp
 
 class FakeStore : KeyValueStore {
     val values = mutableMapOf<String, String>()
+    var failWrites = false
     override fun read(key: String) = values[key]
-    override fun write(key: String, value: String) { values[key] = value }
+    override fun write(key: String, value: String) {
+        check(!failWrites) { "storage is full" }
+        values[key] = value
+    }
 }
 
 class FakeLocation(var answer: suspend () -> GeoPoint = { GeoPoint(37.7749, -122.4194) }) : LocationProvider {

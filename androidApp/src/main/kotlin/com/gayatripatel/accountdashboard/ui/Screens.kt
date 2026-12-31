@@ -131,6 +131,9 @@ fun ProfileScreen(state: DashboardUiState, profile: Profile, store: DashboardSto
         Button(onClick = { store.saveProfile(name, email) }, Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Text(if (state.profileSaved) "Saved" else "Save changes")
         }
+        state.profileSaveError?.let {
+            Text(it.userMessage, Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error)
+        }
     }
     Section("This device") {
         // Q13. One call, two answers: "Google Pixel 6 / Android 14" here, "iPhone / iOS 18.5" on iOS.

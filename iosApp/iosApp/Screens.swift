@@ -87,6 +87,7 @@ struct ProfileView: View {
                 TextField("Email", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never)
                 if let error = state.profileErrors.email { Text(error).font(.footnote).foregroundColor(.red) }
                 Button(state.profileSaved ? "Saved" : "Save changes") { store.saveProfile(name: name, email: email) }
+                if let error = state.profileSaveError { Text(error.userMessage).font(.footnote).foregroundColor(.red) }
             }
             Section("This device") {
                 Text(device.model)
